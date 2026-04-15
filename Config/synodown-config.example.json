@@ -1,0 +1,16 @@
+{
+  "host": "192.168.1.10",
+  "port": 5000,
+  "useHTTPS": true,
+  "username": "admin",
+  "useSSHFallback": false,
+  "sshPort": 22,
+  "certificateTrust": "system",
+  "projectNames": [
+    "iot",
+    "jellyfin",
+    "arr-project",
+    "watchtower"
+  ],
+  "sshGatewayURLString": "https://gateway.example.com"
+}

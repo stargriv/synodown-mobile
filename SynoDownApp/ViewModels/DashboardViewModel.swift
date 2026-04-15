@@ -18,9 +18,8 @@ final class DashboardViewModel: ObservableObject {
     init(settingsStore: SettingsStore, controller: any NASControlling) {
         self.settingsStore = settingsStore
         self.controller = controller
-        self.projects = settingsStore.settings.projectNames.map {
-            DockerProject(id: "placeholder-\($0)", name: $0, status: .unknown)
-        }
+        self.projects = []
+        syncProjectsWithSettings()
     }
 
     func loadInitialState() async {
@@ -39,6 +38,7 @@ final class DashboardViewModel: ObservableObject {
     func persistSettings() {
         do {
             try settingsStore.save()
+            syncProjectsWithSettings()
             appendLog("Settings saved to local storage.", level: .success)
         } catch {
             present(error)
@@ -50,11 +50,11 @@ final class DashboardViewModel: ObservableObject {
 
         await runOperation(
             successMessage: "Connection test succeeded.",
-            failure: {
+            failure: { [self] in
                 lastConnectionSucceeded = false
                 connectionStatusText = "Connection failed"
             }
-        ) {
+        ) { [self] in
             let context = settingsStore.connectionContext()
             try await controller.testConnection(using: context, progress: progressHandler())
             lastConnectionSucceeded = true
@@ -63,7 +63,7 @@ final class DashboardViewModel: ObservableObject {
     }
 
     func refreshProjects() async {
-        await runOperation(successMessage: "Project status refreshed.") {
+        await runOperation(successMessage: "Project status refreshed.") { [self] in
             let refreshed = try await controller.fetchProjects(
                 using: settingsStore.connectionContext(),
                 progress: progressHandler()
@@ -73,7 +73,7 @@ final class DashboardViewModel: ObservableObject {
     }
 
     func confirmShutdown() async {
-        await runOperation(successMessage: "Shutdown request sent.") {
+        await runOperation(successMessage: "Shutdown request sent.") { [self] in
             try await controller.shutdown(
                 using: settingsStore.connectionContext(),
                 progress: progressHandler()
@@ -89,7 +89,7 @@ final class DashboardViewModel: ObservableObject {
             return
         }
 
-        await runOperation {
+        await runOperation { [self] in
             var succeededProjects: [String] = []
             var failures: [BulkProjectActionReport.Failure] = []
 
@@ -132,7 +132,7 @@ final class DashboardViewModel: ObservableObject {
     func toggle(_ project: DockerProject) async {
         let action: DockerProjectAction = project.status == .running ? .stop : .start
 
-        await runOperation(successMessage: "\(project.name) updated.") {
+        await runOperation(successMessage: "\(project.name) updated.") { [self] in
             let updated = try await controller.performProjectAction(
                 action,
                 projectName: project.name,
@@ -198,5 +198,15 @@ final class DashboardViewModel: ObservableObject {
             projects.append(project)
             projects.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
+    }
+
+    private func syncProjectsWithSettings() {
+        let preferredNames = settingsStore.connectionContext().normalizedProjectNames
+        let actualProjects = projects.filter { !isPlaceholderProject($0) }
+        projects = ProjectCatalog.merge(projects: actualProjects, preferredNames: preferredNames)
+    }
+
+    private func isPlaceholderProject(_ project: DockerProject) -> Bool {
+        project.id.hasPrefix("placeholder-") || project.id.hasPrefix("missing-")
     }
 }
