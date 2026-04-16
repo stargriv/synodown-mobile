@@ -3,12 +3,18 @@ import SynoCore
 
 private enum PendingConfirmation: Identifiable {
     case shutdown
+    case stopContainerManager
+    case startContainerManager
     case bulk(DockerProjectAction)
 
     var id: String {
         switch self {
         case .shutdown:
             "shutdown"
+        case .stopContainerManager:
+            "stop-container-manager"
+        case .startContainerManager:
+            "start-container-manager"
         case let .bulk(action):
             "bulk-\(action.rawValue)"
         }
@@ -54,6 +60,14 @@ struct DashboardView: View {
                     Button("Shutdown NAS", role: .destructive) {
                         Task { await viewModel.confirmShutdown() }
                     }
+                case .stopContainerManager:
+                    Button("Stop Container Manager", role: .destructive) {
+                        Task { await viewModel.confirmStopContainerManager() }
+                    }
+                case .startContainerManager:
+                    Button("Start Container Manager") {
+                        Task { await viewModel.confirmStartContainerManager() }
+                    }
                 case let .bulk(action):
                     Button(
                         action == .stop ? "Stop all projects" : "Start all projects",
@@ -66,6 +80,10 @@ struct DashboardView: View {
                 switch item {
                 case .shutdown:
                     Text("This will power off the NAS. Make sure no one else is actively using it.")
+                case .stopContainerManager:
+                    Text("This will stop Synology Container Manager and stop managed container services.")
+                case .startContainerManager:
+                    Text("This will start Synology Container Manager and resume managed container services.")
                 case let .bulk(action):
                     Text(action == .stop ? "This will stop every predefined Docker Compose project." : "This will start every predefined Docker Compose project.")
                 }
@@ -114,6 +132,35 @@ struct DashboardView: View {
             .tint(.red)
             .disabled(viewModel.isBusy)
             .accessibilityIdentifier("shutdown.button")
+
+            HStack(spacing: 12) {
+                let isRunning = viewModel.containerManagerIsRunning
+                Button(
+                    isRunning == true ? "Stop Container Manager" : "Start Container Manager",
+                    role: isRunning == true ? .destructive : nil
+                ) {
+                    pendingConfirmation = isRunning == true ? .stopContainerManager : .startContainerManager
+                }
+                .buttonStyle(.bordered)
+                .disabled(viewModel.isBusy || isRunning == nil)
+                .accessibilityIdentifier("containerManager.toggleButton")
+
+                if let isRunning {
+                    Text(isRunning ? "Running" : "Stopped")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background((isRunning ? Color.green : Color.orange).opacity(0.18), in: Capsule())
+                        .foregroundStyle(isRunning ? Color.green : Color.orange)
+                } else {
+                    Text("Unknown")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.gray.opacity(0.18), in: Capsule())
+                        .foregroundStyle(Color.gray)
+                }
+            }
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)

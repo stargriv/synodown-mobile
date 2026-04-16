@@ -17,8 +17,7 @@ struct SynoDownApp: App {
             let transport = RetryingNetworkTransport(
                 base: URLSessionTransport(trustedCertificateStore: TrustedCertificateStore())
             )
-            let sshExecutor = GatewaySSHExecutor()
-            controller = SynologyDSMService(transport: transport, sshExecutor: sshExecutor)
+            controller = SynologyDSMService(transport: transport)
         }
     }
 

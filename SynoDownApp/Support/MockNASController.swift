@@ -14,6 +14,7 @@ actor MockNASController: NASControlling {
         }
     }
 
+    private var containerManagerRunning = true
     private var projects: [DockerProject] = [
         .init(id: "iot", name: "iot", status: .running, lastOperationSummary: "Healthy"),
         .init(id: "jellyfin", name: "jellyfin", status: .stopped, lastOperationSummary: "Stopped by schedule"),
@@ -64,7 +65,36 @@ actor MockNASController: NASControlling {
     ) async throws -> [DockerProject] {
         await progress?(OperationUpdate(phase: .loadingProjects, message: "Refreshing project status…"))
         try await Task.sleep(for: .milliseconds(150))
+        if context.useAutoDiscovery {
+            return projects.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
         return ProjectCatalog.merge(projects: projects, preferredNames: context.normalizedProjectNames)
+    }
+
+    func fetchContainerManagerStatus(
+        using context: NASConnectionContext
+    ) async throws -> Bool {
+        containerManagerRunning
+    }
+
+    func stopContainerManager(
+        using context: NASConnectionContext,
+        progress: OperationProgressHandler?
+    ) async throws {
+        await progress?(OperationUpdate(phase: .sendingCommand, message: "Sending Container Manager stop command…"))
+        try await Task.sleep(for: .milliseconds(250))
+        containerManagerRunning = false
+        await progress?(OperationUpdate(phase: .completed, message: "Container Manager stop initiated successfully."))
+    }
+
+    func startContainerManager(
+        using context: NASConnectionContext,
+        progress: OperationProgressHandler?
+    ) async throws {
+        await progress?(OperationUpdate(phase: .sendingCommand, message: "Sending Container Manager start command…"))
+        try await Task.sleep(for: .milliseconds(250))
+        containerManagerRunning = true
+        await progress?(OperationUpdate(phase: .completed, message: "Container Manager started successfully."))
     }
 
     func performProjectAction(

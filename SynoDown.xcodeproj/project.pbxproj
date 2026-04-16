@@ -91,7 +91,7 @@
 		826A994A28DFFC588AE272F7 /* LogLevelBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogLevelBadge.swift; sourceTree = "<group>"; };
 		8AD1A7CF8D0C9EEB1003395D /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		9DA9896765AB00406DEA1644 /* ActivityLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityLogger.swift; sourceTree = "<group>"; };
-		9FC71FF07690F83716D1642E /* SynoDown.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SynoDown.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		9FC71FF07690F83716D1642E /* SynoDown.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SynoDown.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2BD61BC8E3A87812A630437 /* JSONObject.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONObject.swift; sourceTree = "<group>"; };
 		B2D357A6A63C028BED2B5817 /* SynoCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = SynoCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		C3DD137A53C795B8B9AFCE19 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
@@ -345,7 +345,6 @@
 						TestTargetID = 27F318E3B75C856AF2D03FD2;
 					};
 					27F318E3B75C856AF2D03FD2 = {
-						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -453,7 +452,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = WDMG5Q27KK;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = SynoDown;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -475,7 +474,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = WDMG5Q27KK;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = SynoDown;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

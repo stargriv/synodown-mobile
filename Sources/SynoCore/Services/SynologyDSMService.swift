@@ -1,15 +1,12 @@
 import Foundation
 
 public struct SynologyDSMService: NASControlling {
-    private let transport: any NetworkTransport
-    private let sshExecutor: (any SSHExecuting)?
+    private static let containerManagerPackageIDs = ["ContainerManager", "Docker"]
 
-    public init(
-        transport: any NetworkTransport,
-        sshExecutor: (any SSHExecuting)? = nil
-    ) {
+    private let transport: any NetworkTransport
+
+    public init(transport: any NetworkTransport) {
         self.transport = transport
-        self.sshExecutor = sshExecutor
     }
 
     public func testConnection(
@@ -30,27 +27,14 @@ public struct SynologyDSMService: NASControlling {
         do {
             try await emit(.sendingCommand, "Sending shutdown command via DSM API…", progress: progress)
 
-            if try await attemptAPIShutdown(sessionID: sid, context: context) {
-                try await emit(.verifyingResponse, "DSM accepted the shutdown request.", progress: progress)
-                try await logout(sessionID: sid, using: context)
-                try await emit(.completed, "Shutdown initiated successfully.", progress: progress)
-                return
-            }
-
-            guard context.useSSHFallback else {
+            guard try await attemptAPIShutdown(sessionID: sid, context: context) else {
                 try await logout(sessionID: sid, using: context)
                 throw NASServiceError.shutdownFailed
             }
 
-            guard let sshExecutor else {
-                try await logout(sessionID: sid, using: context)
-                throw NASServiceError.sshGatewayNotConfigured
-            }
-
-            try await emit(.sendingCommand, "DSM API failed. Trying SSH fallback…", progress: progress)
-            try await sshExecutor.shutdown(using: context, progress: progress)
+            try await emit(.verifyingResponse, "DSM accepted the shutdown request.", progress: progress)
             try await logout(sessionID: sid, using: context)
-            try await emit(.completed, "Shutdown initiated through SSH fallback.", progress: progress)
+            try await emit(.completed, "Shutdown initiated successfully.", progress: progress)
         } catch {
             try? await logout(sessionID: sid, using: context)
             try await emit(.failed, error.localizedDescription, isError: true, progress: progress)
@@ -69,7 +53,100 @@ public struct SynologyDSMService: NASControlling {
             let projects = try await listProjects(sessionID: sid, context: context)
             try await logout(sessionID: sid, using: context)
             try await emit(.completed, "Project status refreshed.", progress: progress)
+            if context.useAutoDiscovery {
+                return projects
+            }
             return ProjectCatalog.merge(projects: projects, preferredNames: context.normalizedProjectNames)
+        } catch {
+            try? await logout(sessionID: sid, using: context)
+            try await emit(.failed, error.localizedDescription, isError: true, progress: progress)
+            throw error
+        }
+    }
+
+    public func fetchContainerManagerStatus(
+        using context: NASConnectionContext
+    ) async throws -> Bool {
+        let sid = try await authenticate(using: context, progress: nil)
+
+        do {
+            let request = try makeGetRequest(
+                baseURL: context,
+                path: "/webapi/entry.cgi",
+                query: [
+                    ("api", "SYNO.Core.Package"),
+                    ("method", "list"),
+                    ("version", "2"),
+                    ("additional", #"["status"]"#),
+                    ("_sid", sid)
+                ]
+            )
+
+            let response = try await sendJSON(request)
+            try await logout(sessionID: sid, using: context)
+
+            guard (response["success"] as? Bool) == true,
+                  let data = response["data"] as? [String: Any],
+                  let packages = data["packages"] as? [[String: Any]]
+            else { return false }
+
+            for packageID in Self.containerManagerPackageIDs {
+                if let pkg = packages.first(where: { ($0["id"] as? String) == packageID }),
+                   let additional = pkg["additional"] as? [String: Any],
+                   let status = additional["status"] as? String
+                {
+                    return status.lowercased() == "running"
+                }
+            }
+
+            return false
+        } catch {
+            try? await logout(sessionID: sid, using: context)
+            throw error
+        }
+    }
+
+    public func stopContainerManager(
+        using context: NASConnectionContext,
+        progress: OperationProgressHandler?
+    ) async throws {
+        let sid = try await authenticate(using: context, progress: progress)
+
+        do {
+            try await emit(.sendingCommand, "Sending Container Manager stop command via DSM API…", progress: progress)
+
+            guard try await attemptPackageControl(method: "stop", sessionID: sid, context: context) else {
+                try await logout(sessionID: sid, using: context)
+                throw NASServiceError.containerManagerStopFailed
+            }
+
+            try await emit(.verifyingResponse, "DSM accepted the Container Manager stop request.", progress: progress)
+            try await logout(sessionID: sid, using: context)
+            try await emit(.completed, "Container Manager stop initiated successfully.", progress: progress)
+        } catch {
+            try? await logout(sessionID: sid, using: context)
+            try await emit(.failed, error.localizedDescription, isError: true, progress: progress)
+            throw error
+        }
+    }
+
+    public func startContainerManager(
+        using context: NASConnectionContext,
+        progress: OperationProgressHandler?
+    ) async throws {
+        let sid = try await authenticate(using: context, progress: progress)
+
+        do {
+            try await emit(.sendingCommand, "Sending Container Manager start command via DSM API…", progress: progress)
+
+            guard try await attemptPackageControl(method: "start", sessionID: sid, context: context) else {
+                try await logout(sessionID: sid, using: context)
+                throw NASServiceError.containerManagerStartFailed
+            }
+
+            try await emit(.verifyingResponse, "DSM accepted the Container Manager start request.", progress: progress)
+            try await logout(sessionID: sid, using: context)
+            try await emit(.completed, "Container Manager started successfully.", progress: progress)
         } catch {
             try? await logout(sessionID: sid, using: context)
             try await emit(.failed, error.localizedDescription, isError: true, progress: progress)
@@ -205,6 +282,33 @@ public struct SynologyDSMService: NASControlling {
                     ("api", api),
                     ("method", method),
                     ("version", "1"),
+                    ("_sid", sessionID)
+                ]
+            )
+
+            let response = try await sendJSON(request)
+            if (response["success"] as? Bool) == true {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private func attemptPackageControl(
+        method: String,
+        sessionID: String,
+        context: NASConnectionContext
+    ) async throws -> Bool {
+        for packageID in Self.containerManagerPackageIDs {
+            let request = try makeGetRequest(
+                baseURL: context,
+                path: "/webapi/entry.cgi",
+                query: [
+                    ("api", "SYNO.Core.Package.Control"),
+                    ("method", method),
+                    ("version", "1"),
+                    ("id", packageID),
                     ("_sid", sessionID)
                 ]
             )

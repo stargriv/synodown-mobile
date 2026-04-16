@@ -20,13 +20,10 @@ public struct NASConnectionContext: Codable, Equatable, Sendable {
     public var useHTTPS: Bool
     public var username: String
     public var password: String
-    public var useSSHFallback: Bool
-    public var sshPort: Int
     public var certificateTrust: CertificateTrustMode
     public var projectNames: [String]
-    public var sshGatewayURL: URL?
-    public var sshGatewayAPIKey: String?
     public var timeoutInterval: TimeInterval
+    public var useAutoDiscovery: Bool
 
     public init(
         host: String = "",
@@ -34,26 +31,20 @@ public struct NASConnectionContext: Codable, Equatable, Sendable {
         useHTTPS: Bool = true,
         username: String = "",
         password: String = "",
-        useSSHFallback: Bool = false,
-        sshPort: Int = 22,
         certificateTrust: CertificateTrustMode = .system,
         projectNames: [String] = ProjectCatalog.defaultNames,
-        sshGatewayURL: URL? = nil,
-        sshGatewayAPIKey: String? = nil,
-        timeoutInterval: TimeInterval = 30
+        timeoutInterval: TimeInterval = 30,
+        useAutoDiscovery: Bool = false
     ) {
         self.host = host
         self.port = port
         self.useHTTPS = useHTTPS
         self.username = username
         self.password = password
-        self.useSSHFallback = useSSHFallback
-        self.sshPort = sshPort
         self.certificateTrust = certificateTrust
         self.projectNames = projectNames
-        self.sshGatewayURL = sshGatewayURL
-        self.sshGatewayAPIKey = sshGatewayAPIKey
         self.timeoutInterval = timeoutInterval
+        self.useAutoDiscovery = useAutoDiscovery
     }
 
     public var baseURL: URL? {

@@ -9,8 +9,6 @@ struct SynologyDSMServiceTests {
         useHTTPS: true,
         username: "admin",
         password: "secret",
-        useSSHFallback: true,
-        sshPort: 22,
         certificateTrust: .system,
         projectNames: ["iot", "jellyfin"]
     )
@@ -35,26 +33,59 @@ struct SynologyDSMServiceTests {
     }
 
     @Test
-    func testShutdownFallsBackToSSHWhenDSMEndpointsFail() async throws {
-        let ssh = MockSSHExecutor()
+    func testShutdownThrowsWhenAllDSMEndpointsFail() async throws {
+        let transport = MockTransport { request in
+            if request.url.path == "/webapi/auth.cgi", request.url.query?.contains("method=login") == true {
+                return .init(statusCode: 200, data: Data(#"{"success":true,"data":{"sid":"abc123"}}"#.utf8))
+            }
+
+            return .init(statusCode: 200, data: Data(#"{"success":false}"#.utf8))
+        }
+
+        let service = SynologyDSMService(transport: transport)
+        await #expect(throws: NASServiceError.shutdownFailed) {
+            try await service.shutdown(using: context, progress: nil)
+        }
+
+        let requests = await transport.snapshot()
+        #expect(requests.filter { $0.url.path == "/webapi/entry.cgi" }.count == 3)
+    }
+
+    @Test
+    func testFetchProjectsAutoDiscoveryReturnsAllDSMProjectsWithoutMerge() async throws {
+        let autoContext = NASConnectionContext(
+            host: "nas.local",
+            port: 5000,
+            useHTTPS: true,
+            username: "admin",
+            password: "secret",
+            projectNames: ["iot"],
+            useAutoDiscovery: true
+        )
+
         let transport = MockTransport { request in
             if request.url.path == "/webapi/auth.cgi", request.url.query?.contains("method=login") == true {
                 return .init(statusCode: 200, data: Data(#"{"success":true,"data":{"sid":"abc123"}}"#.utf8))
             }
 
             if request.url.path == "/webapi/entry.cgi" {
-                return .init(statusCode: 200, data: Data(#"{"success":false}"#.utf8))
+                return .init(
+                    statusCode: 200,
+                    data: Data(
+                        #"{"success":true,"data":{"projects":[{"id":"1","name":"media","status":"RUNNING"},{"id":"2","name":"iot","status":"STOPPED"}]}}"#.utf8
+                    )
+                )
             }
 
             return .init(statusCode: 200, data: Data(#"{"success":true}"#.utf8))
         }
 
-        let service = SynologyDSMService(transport: transport, sshExecutor: ssh)
-        try await service.shutdown(using: context, progress: nil)
+        let service = SynologyDSMService(transport: transport)
+        let projects = try await service.fetchProjects(using: autoContext, progress: nil)
 
-        let requests = await transport.snapshot()
-        #expect(requests.filter { $0.url.path == "/webapi/entry.cgi" }.count == 3)
-        #expect(await ssh.invocations == 1)
+        // Auto-discovery returns all DSM projects — no placeholder for preferred names not in the response
+        #expect(projects.map(\.name).sorted() == ["iot", "media"])
+        #expect(projects.allSatisfy { $0.status != .missing })
     }
 
     @Test
@@ -77,6 +108,148 @@ struct SynologyDSMServiceTests {
         #expect(projects.map(\.name) == ["iot", "jellyfin"])
         #expect(projects[0].status == .running)
         #expect(projects[1].status == .missing)
+    }
+
+    @Test
+    func testFetchContainerManagerStatusParsesRunningState() async throws {
+        let transport = MockTransport { request in
+            if request.url.path == "/webapi/auth.cgi", request.url.query?.contains("method=login") == true {
+                return .init(statusCode: 200, data: Data(#"{"success":true,"data":{"sid":"abc123"}}"#.utf8))
+            }
+
+            if request.url.path == "/webapi/entry.cgi",
+               request.url.query?.contains("api=SYNO.Core.Package") == true,
+               request.url.query?.contains("method=list") == true
+            {
+                return .init(
+                    statusCode: 200,
+                    data: Data(
+                        #"{"success":true,"data":{"packages":[{"id":"ContainerManager","additional":{"install_type":"","status":"running"}}]}}"#.utf8
+                    )
+                )
+            }
+
+            return .init(statusCode: 200, data: Data(#"{"success":true}"#.utf8))
+        }
+
+        let service = SynologyDSMService(transport: transport)
+        let running = try await service.fetchContainerManagerStatus(using: context)
+        #expect(running == true)
+    }
+
+    @Test
+    func testFetchContainerManagerStatusParsesStoppedState() async throws {
+        let transport = MockTransport { request in
+            if request.url.path == "/webapi/auth.cgi", request.url.query?.contains("method=login") == true {
+                return .init(statusCode: 200, data: Data(#"{"success":true,"data":{"sid":"abc123"}}"#.utf8))
+            }
+
+            if request.url.path == "/webapi/entry.cgi",
+               request.url.query?.contains("api=SYNO.Core.Package") == true,
+               request.url.query?.contains("method=list") == true
+            {
+                return .init(
+                    statusCode: 200,
+                    data: Data(
+                        #"{"success":true,"data":{"packages":[{"id":"ContainerManager","additional":{"install_type":"","status":"stopped"}}]}}"#.utf8
+                    )
+                )
+            }
+
+            return .init(statusCode: 200, data: Data(#"{"success":true}"#.utf8))
+        }
+
+        let service = SynologyDSMService(transport: transport)
+        let running = try await service.fetchContainerManagerStatus(using: context)
+        #expect(running == false)
+    }
+
+    @Test
+    func testFetchContainerManagerStatusFallsBackToDockerID() async throws {
+        let transport = MockTransport { request in
+            if request.url.path == "/webapi/auth.cgi", request.url.query?.contains("method=login") == true {
+                return .init(statusCode: 200, data: Data(#"{"success":true,"data":{"sid":"abc123"}}"#.utf8))
+            }
+
+            if request.url.path == "/webapi/entry.cgi",
+               request.url.query?.contains("method=list") == true
+            {
+                // ContainerManager absent; Docker present with status running
+                return .init(
+                    statusCode: 200,
+                    data: Data(
+                        #"{"success":true,"data":{"packages":[{"id":"Docker","additional":{"status":"running"}}]}}"#.utf8
+                    )
+                )
+            }
+
+            return .init(statusCode: 200, data: Data(#"{"success":true}"#.utf8))
+        }
+
+        let service = SynologyDSMService(transport: transport)
+        let running = try await service.fetchContainerManagerStatus(using: context)
+        #expect(running == true)
+    }
+
+    @Test
+    func testStopContainerManagerUsesPackageControlEndpoint() async throws {
+        let transport = MockTransport { request in
+            if request.url.path == "/webapi/auth.cgi", request.url.query?.contains("method=login") == true {
+                return .init(statusCode: 200, data: Data(#"{"success":true,"data":{"sid":"abc123"}}"#.utf8))
+            }
+
+            if request.url.path == "/webapi/entry.cgi",
+               request.url.query?.contains("api=SYNO.Core.Package.Control") == true,
+               request.url.query?.contains("method=stop") == true,
+               request.url.query?.contains("version=1") == true,
+               request.url.query?.contains("id=ContainerManager") == true
+            {
+                return .init(statusCode: 200, data: Data(#"{"success":true}"#.utf8))
+            }
+
+            return .init(statusCode: 200, data: Data(#"{"success":true}"#.utf8))
+        }
+
+        let service = SynologyDSMService(transport: transport)
+        try await service.stopContainerManager(using: context, progress: nil)
+
+        let requests = await transport.snapshot()
+        #expect(requests.count == 3)
+        #expect(requests[0].url.query?.contains("method=login") == true)
+        #expect(requests[1].url.query?.contains("api=SYNO.Core.Package.Control") == true)
+        #expect(requests[1].url.query?.contains("method=stop") == true)
+        #expect(requests[1].url.query?.contains("id=ContainerManager") == true)
+        #expect(requests[2].url.query?.contains("method=logout") == true)
+    }
+
+    @Test
+    func testStartContainerManagerUsesPackageControlEndpoint() async throws {
+        let transport = MockTransport { request in
+            if request.url.path == "/webapi/auth.cgi", request.url.query?.contains("method=login") == true {
+                return .init(statusCode: 200, data: Data(#"{"success":true,"data":{"sid":"abc123"}}"#.utf8))
+            }
+
+            if request.url.path == "/webapi/entry.cgi",
+               request.url.query?.contains("api=SYNO.Core.Package.Control") == true,
+               request.url.query?.contains("method=start") == true,
+               request.url.query?.contains("id=ContainerManager") == true
+            {
+                return .init(statusCode: 200, data: Data(#"{"success":true}"#.utf8))
+            }
+
+            return .init(statusCode: 200, data: Data(#"{"success":true}"#.utf8))
+        }
+
+        let service = SynologyDSMService(transport: transport)
+        try await service.startContainerManager(using: context, progress: nil)
+
+        let requests = await transport.snapshot()
+        #expect(requests.count == 3)
+        #expect(requests[0].url.query?.contains("method=login") == true)
+        #expect(requests[1].url.query?.contains("api=SYNO.Core.Package.Control") == true)
+        #expect(requests[1].url.query?.contains("method=start") == true)
+        #expect(requests[1].url.query?.contains("id=ContainerManager") == true)
+        #expect(requests[2].url.query?.contains("method=logout") == true)
     }
 
     @Test

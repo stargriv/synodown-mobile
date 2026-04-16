@@ -19,14 +19,4 @@ actor MockTransport: NetworkTransport {
     }
 }
 
-actor MockSSHExecutor: SSHExecuting {
-    private(set) var invocations = 0
 
-    func shutdown(
-        using context: NASConnectionContext,
-        progress: OperationProgressHandler?
-    ) async throws {
-        invocations += 1
-        await progress?(OperationUpdate(phase: .sendingCommand, message: "Gateway handled SSH shutdown."))
-    }
-}

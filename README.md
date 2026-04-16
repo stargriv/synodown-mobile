@@ -64,6 +64,11 @@ See `Docs/ADR-001-architecture.md` and `Docs/security.md` for the rationale and 
 - Stops a project with quoted-ID `stop`, then falls back to plain `stop`.
 - Shows preferred projects even when DSM omits them.
 
+### Container Manager control
+
+- Stops Container Manager with `SYNO.Core.Package.Control.stop` (`version=1`) and package id `ContainerManager`.
+- Uses a compatibility fallback id `Docker` for older package naming.
+
 ## Optional SSH gateway setup
 
 1. Create a virtual environment:

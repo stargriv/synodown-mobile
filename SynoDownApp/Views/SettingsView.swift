@@ -34,34 +34,52 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Enable SSH fallback", isOn: $settingsStore.settings.useSSHFallback)
-                    TextField("SSH port", value: $settingsStore.settings.sshPort, format: .number)
-                        .keyboardType(.numberPad)
-                    TextField("Gateway URL", text: $settingsStore.settings.sshGatewayURLString)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    SecureField("Gateway API key", text: $settingsStore.gatewayAPIKey)
+                    Toggle("Auto-discover projects", isOn: $settingsStore.settings.useAutoDiscovery)
+                    if !settingsStore.settings.useAutoDiscovery {
+                        ForEach(Array(settingsStore.settings.projectNames.enumerated()), id: \.offset) { index, _ in
+                            TextField(
+                                "Project name",
+                                text: Binding(
+                                    get: { settingsStore.settings.projectNames[index] },
+                                    set: { settingsStore.updateProjectName(at: index, to: $0) }
+                                )
+                            )
+                        }
+                        .onDelete(perform: settingsStore.removeProjectNames)
+
+                        Button("Add Project") {
+                            settingsStore.addProjectName()
+                        }
+                    }
                 } header: {
-                    Text("SSH fallback")
+                    Text("Managed projects")
                 } footer: {
-                    Text("SSH fallback uses the optional gateway service included in this repository.")
+                    Text(
+                        settingsStore.settings.useAutoDiscovery
+                            ? "All projects returned by DSM are shown on the dashboard."
+                            : "Only these projects are tracked on the dashboard."
+                    )
                 }
 
-                Section("Managed projects") {
-                    ForEach(Array(settingsStore.settings.projectNames.enumerated()), id: \.offset) { index, _ in
+                Section {
+                    ForEach(Array(settingsStore.settings.excludedProjectNames.enumerated()), id: \.offset) { index, _ in
                         TextField(
                             "Project name",
                             text: Binding(
-                                get: { settingsStore.settings.projectNames[index] },
-                                set: { settingsStore.updateProjectName(at: index, to: $0) }
+                                get: { settingsStore.settings.excludedProjectNames[index] },
+                                set: { settingsStore.updateExcludedName(at: index, to: $0) }
                             )
                         )
                     }
-                    .onDelete(perform: settingsStore.removeProjectNames)
+                    .onDelete(perform: settingsStore.removeExcludedNames)
 
-                    Button("Add Project") {
-                        settingsStore.addProjectName()
+                    Button("Add Exclusion") {
+                        settingsStore.addExcludedName()
                     }
+                } header: {
+                    Text("Excluded from Stop All")
+                } footer: {
+                    Text("These projects are skipped when using Stop All.")
                 }
 
                 Section {

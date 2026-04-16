@@ -11,6 +11,7 @@ final class DashboardViewModel: ObservableObject {
     @Published var activeMessage = "Ready"
     @Published var isBusy = false
     @Published var bannerMessage: String?
+    @Published var containerManagerIsRunning: Bool?
 
     private let controller: any NASControlling
     private unowned let settingsStore: SettingsStore
@@ -33,6 +34,7 @@ final class DashboardViewModel: ObservableObject {
         }
 
         await refreshProjects()
+        await refreshContainerManagerStatus()
     }
 
     func persistSettings() {
@@ -81,13 +83,57 @@ final class DashboardViewModel: ObservableObject {
         }
     }
 
+    func refreshContainerManagerStatus() async {
+        let status = try? await controller.fetchContainerManagerStatus(
+            using: settingsStore.connectionContext()
+        )
+        containerManagerIsRunning = status
+    }
+
+    func confirmStopContainerManager() async {
+        await runOperation(successMessage: "Container Manager stopped.") { [self] in
+            try await controller.stopContainerManager(
+                using: settingsStore.connectionContext(),
+                progress: progressHandler()
+            )
+            containerManagerIsRunning = false
+        }
+    }
+
+    func confirmStartContainerManager() async {
+        await runOperation(successMessage: "Container Manager started.") { [self] in
+            try await controller.startContainerManager(
+                using: settingsStore.connectionContext(),
+                progress: progressHandler()
+            )
+            containerManagerIsRunning = true
+        }
+    }
+
     func performBulk(_ action: DockerProjectAction) async {
         let context = settingsStore.connectionContext()
-        let names = context.normalizedProjectNames
-        guard !names.isEmpty else {
-            present(NASServiceError.invalidConfiguration("Add at least one Docker project in Settings first."))
+        let rawNames: [String]
+        if context.useAutoDiscovery {
+            rawNames = projects.map(\.name)
+        } else {
+            rawNames = context.normalizedProjectNames
+        }
+        guard !rawNames.isEmpty else {
+            present(NASServiceError.invalidConfiguration(
+                context.useAutoDiscovery
+                    ? "No projects found. Refresh the dashboard first."
+                    : "Add at least one Docker project in Settings first."
+            ))
             return
         }
+        let excluded = Set(
+            settingsStore.settings.excludedProjectNames
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        let names = action == .stop && !excluded.isEmpty
+            ? rawNames.filter { !excluded.contains($0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) }
+            : rawNames
 
         await runOperation { [self] in
             var succeededProjects: [String] = []
@@ -201,9 +247,13 @@ final class DashboardViewModel: ObservableObject {
     }
 
     private func syncProjectsWithSettings() {
-        let preferredNames = settingsStore.connectionContext().normalizedProjectNames
+        let context = settingsStore.connectionContext()
         let actualProjects = projects.filter { !isPlaceholderProject($0) }
-        projects = ProjectCatalog.merge(projects: actualProjects, preferredNames: preferredNames)
+        if context.useAutoDiscovery {
+            projects = actualProjects.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        } else {
+            projects = ProjectCatalog.merge(projects: actualProjects, preferredNames: context.normalizedProjectNames)
+        }
     }
 
     private func isPlaceholderProject(_ project: DockerProject) -> Bool {

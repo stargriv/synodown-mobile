@@ -11,6 +11,20 @@ public protocol NASControlling: Sendable {
         progress: OperationProgressHandler?
     ) async throws
 
+    func fetchContainerManagerStatus(
+        using context: NASConnectionContext
+    ) async throws -> Bool
+
+    func stopContainerManager(
+        using context: NASConnectionContext,
+        progress: OperationProgressHandler?
+    ) async throws
+
+    func startContainerManager(
+        using context: NASConnectionContext,
+        progress: OperationProgressHandler?
+    ) async throws
+
     func fetchProjects(
         using context: NASConnectionContext,
         progress: OperationProgressHandler?

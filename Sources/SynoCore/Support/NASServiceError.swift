@@ -6,9 +6,9 @@ public enum NASServiceError: Error, Equatable, LocalizedError, Sendable {
     case httpFailure(Int)
     case authenticationFailed
     case shutdownFailed
+    case containerManagerStopFailed
+    case containerManagerStartFailed
     case projectNotFound(String)
-    case sshGatewayNotConfigured
-    case sshFallbackFailed(String)
     case networkFailure(String)
     case bulkProjectActionFailed(String)
 
@@ -16,7 +16,6 @@ public enum NASServiceError: Error, Equatable, LocalizedError, Sendable {
         switch self {
         case let .invalidConfiguration(message),
              let .invalidResponse(message),
-             let .sshFallbackFailed(message),
              let .networkFailure(message),
              let .bulkProjectActionFailed(message):
             message
@@ -26,10 +25,12 @@ public enum NASServiceError: Error, Equatable, LocalizedError, Sendable {
             "Unable to authenticate with DSM. Check the NAS address, username, and password."
         case .shutdownFailed:
             "DSM rejected the shutdown request."
+        case .containerManagerStopFailed:
+            "DSM rejected the Container Manager stop request."
+        case .containerManagerStartFailed:
+            "DSM rejected the Container Manager start request."
         case let .projectNotFound(name):
             "DSM did not return a project named \(name)."
-        case .sshGatewayNotConfigured:
-            "SSH fallback is enabled, but no gateway URL or API key is configured."
         }
     }
 }
